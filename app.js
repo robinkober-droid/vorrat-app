@@ -28,12 +28,16 @@ const closeSheet = () => { $('#sheetWrap').hidden = true; $('#sheet').innerHTML 
 $('#sheetWrap').addEventListener('click', (e) => { if (e.target.id === 'sheetWrap') closeSheet(); });
 
 let view = 'stock';
+let anim = true; // nur bei Ansichtswechsel einblenden
+let bumpId = null;
+const rise = (i) => anim ? ` rise" style="--i:${Math.min(i, 12)}` : '';
 const show = (v) => {
   view = v;
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'v-' + v));
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
   $('#title').textContent = { stock: 'Vorrat', add: 'Hinzufügen', shop: 'Einkaufsliste' }[v];
   window.scrollTo(0, 0);
+  anim = true; render();
 };
 document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.v)));
 
@@ -55,16 +59,19 @@ const isLow = (it) => it.min > 0 && it.qty <= it.min;
 
 // ---------- Render ----------
 let cat = 'all';
-const render = () => { renderStats(); renderStock(); renderShop(); };
+const render = () => {
+  renderStats(); renderStock(); renderShop(); anim = false;
+  if (bumpId) { document.querySelector(`.item[data-id="${CSS.escape(bumpId)}"] output`)?.classList.add('bump'); bumpId = null; }
+};
 
 const renderStats = () => {
   const n = db.items.filter((i) => i.qty > 0).length;
   const soon = db.items.filter((i) => i.qty > 0 && daysLeft(i.expiry) !== null && daysLeft(i.expiry) <= 3).length;
   const open = shopEntries().filter((s) => !s.done).length;
   $('#stats').innerHTML = `
-    <div><b>${n}</b><span>Artikel da</span></div>
-    <div class="${soon ? 'hot' : ''}"><b>${soon}</b><span>bald ablaufend</span></div>
-    <div><b>${open}</b><span>auf der Liste</span></div>`;
+    <div class="shell${rise(0)}"><div class="core"><span>Im Vorrat</span><b>${n}</b><span>${n === 1 ? 'Artikel' : 'Artikel'} zu Hause</span></div></div>
+    <div class="shell ${soon ? 'hot' : ''}${rise(1)}"><div class="core"><b>${soon}</b><span>läuft bald ab</span></div></div>
+    <div class="shell${rise(2)}"><div class="core"><b>${open}</b><span>auf der Liste</span></div></div>`;
   $('#shopBadge').textContent = open || '';
 };
 
@@ -82,28 +89,29 @@ const renderStock = () => {
   if (cat === 'low') list = list.filter(isLow);
 
   if (!db.items.length) {
-    $('#stockList').innerHTML = `<div class="empty"><b>Noch leer hier.</b>Tippe unten auf <strong>Hinzufügen</strong> und scanne deinen ersten Barcode.</div>`;
+    $('#stockList').innerHTML = `<div class="empty${rise(0)}"><b>Noch leer hier.</b>Tippe unten auf <strong>Hinzufügen</strong> und scanne deinen ersten Barcode.</div>`;
     return;
   }
-  if (!list.length) { $('#stockList').innerHTML = '<div class="empty">Nichts gefunden.</div>'; return; }
+  if (!list.length) { $('#stockList').innerHTML = `<div class="empty${rise(0)}">Nichts gefunden.</div>`; return; }
 
-  const groups = {};
+  const groups = {}; let k = 3;
   list.sort((a, b) => a.name.localeCompare(b.name, 'de')).forEach((i) => (groups[i.place] ||= []).push(i));
   $('#stockList').innerHTML = PLACES.concat(Object.keys(groups).filter((p) => !PLACES.includes(p)))
     .filter((p) => groups[p])
-    .map((p) => `<h2>${esc(p)} · ${groups[p].length}</h2>` + groups[p].map((i) => `
-      <div class="item" data-id="${esc(i.id)}">
+    .map((p) => `<h2 class="${rise(k++).trim()}">${esc(p)} <small>${groups[p].length}</small></h2>` + groups[p].map((i) => `
+      <div class="item shell${rise(k++)}" data-id="${esc(i.id)}"><div class="core">
         ${thumb(i)}
         <div class="meta" data-act="edit">
           <b>${esc(i.name)}</b>
-          <small>${esc(i.brand || CATS[i.cat])}${i.size ? ' · ' + esc(i.size) : ''}</small>${expTag(i)}${isLow(i) ? '<span class="tag low">fast leer</span>' : ''}
+          <small>${esc(i.brand || CATS[i.cat])}${i.size ? ' · ' + esc(i.size) : ''}</small>
+          ${expTag(i) || isLow(i) ? `<div class="tags">${expTag(i)}${isLow(i) ? '<span class="tag low">fast leer</span>' : ''}</div>` : ''}
         </div>
         <div class="qty">
-          <button data-act="dec" aria-label="weniger">−</button>
+          <button data-act="dec" aria-label="weniger"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
           <output>${esc(i.qty)}</output>
-          <button data-act="inc" aria-label="mehr">+</button>
+          <button data-act="inc" aria-label="mehr"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
         </div>
-      </div>`).join('')).join('');
+      </div></div>`).join('')).join('');
 };
 
 $('#catChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { cat = b.dataset.c; renderStock(); } });
@@ -112,9 +120,9 @@ $('#stockList').addEventListener('click', (e) => {
   const row = e.target.closest('.item'); const act = e.target.closest('[data-act]')?.dataset.act;
   if (!row || !act) return;
   const it = db.items.find((i) => i.id === row.dataset.id);
-  if (act === 'inc') { it.qty++; save(); }
+  if (act === 'inc') { it.qty++; bumpId = it.id; save(); }
   if (act === 'dec') {
-    it.qty = Math.max(0, it.qty - 1);
+    it.qty = Math.max(0, it.qty - 1); bumpId = it.id;
     if (it.qty === 0) {
       addToShop(it.name, it.id, true);
       toast(`${it.name} aufgebraucht → Einkaufsliste`);
@@ -137,16 +145,16 @@ const addToShop = (name, itemId = null, silent = false) => {
 };
 const renderShop = () => {
   const list = shopEntries();
-  if (!list.length) { $('#shopList').innerHTML = '<div class="empty"><b>Alles da.</b>Was aufgebraucht ist oder unter den Mindestbestand fällt, landet automatisch hier.</div>'; return; }
+  if (!list.length) { $('#shopList').innerHTML = `<div class="empty${rise(0)}"><b>Alles da.</b>Was aufgebraucht ist oder unter den Mindestbestand fällt, landet automatisch hier.</div>`; return; }
   list.sort((a, b) => a.done - b.done);
-  const done = list.filter((s) => s.done).length;
+  const done = list.filter((s) => s.done).length; let n = 0;
   $('#shopList').innerHTML = list.map((s) => {
     const it = s.itemId && db.items.find((i) => i.id === s.itemId);
-    return `<div class="shop ${s.done ? 'done' : ''}" data-id="${esc(s.id)}">
-      <input type="checkbox" ${s.done ? 'checked' : ''} aria-label="erledigt">
+    return `<div class="shop shell ${s.done ? 'done' : ''}${rise(n++)}" data-id="${esc(s.id)}"><div class="core">
+      <input type="checkbox" class="check" ${s.done ? 'checked' : ''} aria-label="erledigt">
       <div class="meta"><b>${esc(s.name)}</b><small>${it ? `Bestand: ${it.qty}${s.auto ? ' · unter Mindestbestand' : ''}` : 'frei eingetragen'}</small></div>
-      <button class="x" aria-label="entfernen">×</button></div>`;
-  }).join('') + (done ? `<div class="btns"><button class="primary" id="shopDone">Abgehakte einräumen (${done})</button></div>
+      <button class="x" aria-label="entfernen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div>`;
+  }).join('') + (done ? `<div class="btns"><button class="pill" id="shopDone">Abgehakte einräumen (${done})<span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button></div>
     <p class="note">Erhöht den Bestand verknüpfter Artikel um 1 und leert die abgehakten Einträge.</p>` : '');
 };
 $('#shopForm').addEventListener('submit', (e) => {
@@ -164,11 +172,11 @@ $('#shopList').addEventListener('click', (e) => {
   if (id.startsWith('auto-')) { // Auto-Eintrag erst materialisieren
     const itemId = id.slice(5); const it = db.items.find((i) => i.id === itemId);
     db.shop.push({ id: uid(), name: it.name, itemId, done: false });
-    if (e.target.classList.contains('x')) it.min = 0; else db.shop.at(-1).done = true;
+    if (e.target.closest('.x')) it.min = 0; else db.shop.at(-1).done = true;
     save(); return;
   }
   const s = db.shop.find((x) => x.id === id);
-  if (e.target.classList.contains('x')) db.shop = db.shop.filter((x) => x.id !== id);
+  if (e.target.closest('.x')) db.shop = db.shop.filter((x) => x.id !== id);
   else if (e.target.type === 'checkbox') s.done = e.target.checked;
   save();
 });
@@ -215,11 +223,11 @@ const searchByName = async (terms) => {
 };
 
 const showResults = (list, fallbackName = '') => {
-  const manual = `<button class="result" data-i="-1"><div class="thumb">+</div><div class="meta"><b>${fallbackName ? `„${esc(fallbackName)}“ selbst anlegen` : 'Manuell anlegen'}</b><small>Ohne Produktdaten aus dem Netz</small></div></button>`;
+  const manual = `<button class="result shell" data-i="-1"><div class="core"><div class="thumb">+</div><div class="meta"><b>${fallbackName ? `„${esc(fallbackName)}“ selbst anlegen` : 'Manuell anlegen'}</b><small>Ohne Produktdaten aus dem Netz</small></div></div></button>`;
   $('#results').innerHTML = list.map((p, i) => `
-    <button class="result" data-i="${i}">${thumb(p)}
+    <button class="result shell${rise(i)}" data-i="${i}"><div class="core">${thumb(p)}
       <div class="meta"><b>${esc(p.name)}</b><small>${p.nutriscore ? `<span class="nutri" style="background:${NUTRI[p.nutriscore]}">${p.nutriscore.toUpperCase()}</span>` : ''}${esc([p.brand, p.size].filter(Boolean).join(' · '))}</small></div>
-    </button>`).join('') + manual;
+    </div></button>`).join('') + manual;
   $('#results').onclick = (e) => {
     const b = e.target.closest('.result'); if (!b) return;
     const i = Number(b.dataset.i);
@@ -280,9 +288,9 @@ const itemForm = (it) => {
       <label for="f-exp">Haltbar bis (optional)</label><input id="f-exp" type="date" value="${esc(it.expiry)}">
       ${it.barcode ? `<p class="note">Barcode ${esc(it.barcode)}${it.source ? ' · Daten: ' + esc(it.source) : ''}</p>` : ''}
       <div class="btns">
-        ${isNew ? '' : '<button type="button" class="ghost danger" id="f-del">Löschen</button>'}
-        <button type="button" class="ghost" id="f-cancel">Abbrechen</button>
-        <button class="primary">${isNew ? 'In den Bestand' : 'Speichern'}</button>
+        ${isNew ? '' : '<button type="button" class="pill danger" id="f-del">Löschen</button>'}
+        <button type="button" class="pill ghost" id="f-cancel">Abbrechen</button>
+        <button class="pill">${isNew ? 'In den Bestand' : 'Speichern'}<span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
       </div>
     </form>`);
   let c = it.cat || 'food';
@@ -412,7 +420,7 @@ $('#photoInput').onchange = async (e) => {
     status(`Erkannt: <b>${esc([r.marke, r.name].filter(Boolean).join(' '))}</b>. Wähle den passenden Eintrag oder übernimm Claudes Vorschlag.`);
     $('#results').innerHTML = '';
     showResults(list, r.name);
-    $('#results').insertAdjacentHTML('afterbegin', `<button class="result" id="ownPick"><div class="thumb">✓</div><div class="meta"><b>${esc(r.name)}</b><small>Claudes Vorschlag · ${esc([r.marke, r.packungsgroesse].filter(Boolean).join(' · '))}</small></div></button>`);
+    $('#results').insertAdjacentHTML('afterbegin', `<button class="result shell" id="ownPick"><div class="core"><div class="thumb">✓</div><div class="meta"><b>${esc(r.name)}</b><small>Claudes Vorschlag · ${esc([r.marke, r.packungsgroesse].filter(Boolean).join(' · '))}</small></div></div></button>`);
     $('#ownPick').onclick = (ev) => { ev.stopPropagation(); addProduct(own); };
   } catch (err) {
     status('Fehler: ' + esc(err.message || err), true);
@@ -426,15 +434,15 @@ $('#btnSettings').onclick = () => {
     <label for="s-key">Claude-API-Key (für Foto-Erkennung)</label>
     <input id="s-key" type="password" autocomplete="off" value="${esc(db.settings.apiKey || '')}" placeholder="sk-ant-…">
     <p class="note">Der Key bleibt nur auf diesem Handy. Jede Foto-Erkennung kostet ein paar Cent auf deinem Anthropic-Konto. Barcode und Namenssuche sind kostenlos.</p>
-    <div class="btns"><button class="primary" id="s-save">Speichern</button></div>
+    <div class="btns"><button class="pill" id="s-save">Speichern<span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button></div>
     <label>Daten</label>
     <p class="note">${db.items.length} Artikel, ${db.shop.length} Listeneinträge. Alles liegt nur in diesem Browser – exportiere ab und zu eine Sicherung.</p>
     <div class="btns">
-      <button class="ghost" id="s-exp">Sicherung kopieren</button>
-      <button class="ghost" id="s-imp">Sicherung einfügen</button>
+      <button class="pill ghost" id="s-exp">Sicherung kopieren</button>
+      <button class="pill ghost" id="s-imp">Sicherung einfügen</button>
     </div>
     <textarea id="s-io" hidden style="width:100%;min-height:120px;margin-top:10px;border-radius:12px;padding:10px;font:13px monospace"></textarea>
-    <div class="btns"><button class="ghost" id="s-close">Schließen</button></div>`);
+    <div class="btns"><button class="pill ghost" id="s-close">Schließen</button></div>`);
   $('#s-close').onclick = closeSheet;
   $('#s-save').onclick = () => { db.settings.apiKey = $('#s-key').value.trim(); save(); toast('Gespeichert'); closeSheet(); };
   $('#s-exp').onclick = async () => {
@@ -451,5 +459,6 @@ $('#btnSettings').onclick = () => {
 };
 
 // ---------- Start ----------
+$('#today').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

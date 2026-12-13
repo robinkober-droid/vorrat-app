@@ -3,28 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1f5135">
+<meta name="theme-color" content="#f7f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16120f" media="(prefers-color-scheme: dark)">
 <title>Vorrat</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="grain" aria-hidden="true"></div>
+
 <header id="top">
-  <h1 id="title">Vorrat</h1>
-  <button id="btnSettings" class="icon" aria-label="Einstellungen">
-    <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.4a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.4c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5-2.2-1.6Z"/></svg>
+  <div>
+    <span class="eyebrow" id="today"></span>
+    <h1 id="title">Vorrat</h1>
+  </div>
+  <button id="btnSettings" class="round" aria-label="Einstellungen">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
   </button>
 </header>
 
 <main>
   <!-- BESTAND -->
   <section id="v-stock" class="view active">
-    <div class="stats" id="stats"></div>
-    <input id="q" type="search" placeholder="Im Bestand suchen …" autocomplete="off">
+    <div class="bento" id="stats"></div>
+    <div class="field search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Im Bestand suchen" autocomplete="off">
+    </div>
     <div class="chips" id="catChips"></div>
     <div id="stockList"></div>
   </section>
@@ -32,19 +41,24 @@
   <!-- HINZUFÜGEN -->
   <section id="v-add" class="view">
     <div class="addgrid">
-      <button class="big" id="btnScan">
-        <svg viewBox="0 0 24 24"><path d="M3 5h2v14H3zm3 0h1v14H6zm2 0h2v14H8zm3 0h1v14h-1zm3 0h2v14h-2zm3 0h1v14h-1zm2 0h2v14h-2z"/></svg>
-        <b>Barcode scannen</b><span>Kamera auf den Strichcode halten</span>
+      <button class="big scan" id="btnScan">
+        <span class="bigcore">
+          <svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
+          <b>Barcode scannen</b><span>Kamera auf den Strichcode</span>
+        </span>
       </button>
-      <button class="big" id="btnPhoto">
-        <svg viewBox="0 0 24 24"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9Zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z"/></svg>
-        <b>Foto vom Artikel</b><span>Claude erkennt das Produkt</span>
+      <button class="big photo" id="btnPhoto">
+        <span class="bigcore">
+          <svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h1.5l1.7-2.2h5.6L16.5 6H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+          <b>Foto vom Artikel</b><span>Claude erkennt das Produkt</span>
+        </span>
       </button>
       <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
     </div>
-    <form id="searchForm" class="searchrow">
-      <input id="nameQ" type="search" placeholder="Oder Namen eintippen …" autocomplete="off">
-      <button class="primary">Suchen</button>
+    <form id="searchForm" class="field searchrow">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="nameQ" type="search" placeholder="Oder Namen eintippen" autocomplete="off">
+      <button class="pill iconly" aria-label="Suchen"><span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
     </form>
     <div id="addStatus" class="status"></div>
     <div id="results"></div>
@@ -52,29 +66,30 @@
 
   <!-- EINKAUF -->
   <section id="v-shop" class="view">
-    <form id="shopForm" class="searchrow">
-      <input id="shopQ" placeholder="Etwas auf die Liste setzen …" autocomplete="off">
-      <button class="primary">+</button>
+    <form id="shopForm" class="field searchrow">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      <input id="shopQ" placeholder="Etwas auf die Liste setzen" autocomplete="off">
+      <button class="pill iconly" aria-label="Hinzufügen"><span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
     </form>
     <div id="shopList"></div>
   </section>
 </main>
 
 <nav id="tabs">
-  <button data-v="stock" class="on"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zm1 5h14v11H5zm4 3v2h6v-2z"/></svg>Bestand</button>
-  <button data-v="add" class="add"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Hinzufügen</button>
-  <button data-v="shop"><svg viewBox="0 0 24 24"><path d="M7 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM2 3h3l2.7 11h10.6L21 7H7.2l-.5-2H2z"/></svg>Einkauf<i id="shopBadge"></i></button>
+  <button data-v="stock" class="on" aria-label="Bestand"><svg viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg><span>Bestand</span></button>
+  <button data-v="add" class="add" aria-label="Hinzufügen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button data-v="shop" aria-label="Einkauf"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 10.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8Z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg><span>Einkauf</span><i id="shopBadge"></i></button>
 </nav>
 
 <!-- Scanner -->
 <div id="scanner" class="overlay" hidden>
   <video id="video" playsinline muted></video>
-  <div class="reticle"></div>
+  <div class="reticle"><i></i></div>
   <p id="scanHint">Barcode in den Rahmen halten</p>
-  <button id="scanClose" class="ghost">Abbrechen</button>
+  <button id="scanClose" class="pill light">Abbrechen</button>
 </div>
 
-<!-- Sheet (Formular / Einstellungen) -->
+<!-- Sheet -->
 <div id="sheetWrap" class="overlay dim" hidden>
   <div id="sheet" role="dialog" aria-modal="true"></div>
 </div>
