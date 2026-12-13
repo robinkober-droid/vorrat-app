@@ -442,7 +442,8 @@ $('#btnSettings').onclick = () => {
       <button class="pill ghost" id="s-imp">Sicherung einfügen</button>
     </div>
     <textarea id="s-io" hidden style="width:100%;min-height:120px;margin-top:10px;border-radius:12px;padding:10px;font:13px monospace"></textarea>
-    <div class="btns"><button class="pill ghost" id="s-close">Schließen</button></div>`);
+    <div class="btns"><button class="pill ghost" id="s-close">Schließen</button></div>
+    <p class="note">Version ${VERSION}</p>`);
   $('#s-close').onclick = closeSheet;
   $('#s-save').onclick = () => { db.settings.apiKey = $('#s-key').value.trim(); save(); toast('Gespeichert'); closeSheet(); };
   $('#s-exp').onclick = async () => {
@@ -461,4 +462,10 @@ $('#btnSettings').onclick = () => {
 // ---------- Start ----------
 $('#today').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 render();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+const VERSION = '2.1';
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  // Neue Version übernimmt → einmal neu laden, damit sie sofort sichtbar ist
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !sessionStorage.reloaded) { sessionStorage.reloaded = 1; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+}
