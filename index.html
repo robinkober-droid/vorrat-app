@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f5135">
+<title>Vorrat</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <h1 id="title">Vorrat</h1>
+  <button id="btnSettings" class="icon" aria-label="Einstellungen">
+    <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.4a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.4c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5-2.2-1.6Z"/></svg>
+  </button>
+</header>
+
+<main>
+  <!-- BESTAND -->
+  <section id="v-stock" class="view active">
+    <div class="stats" id="stats"></div>
+    <input id="q" type="search" placeholder="Im Bestand suchen …" autocomplete="off">
+    <div class="chips" id="catChips"></div>
+    <div id="stockList"></div>
+  </section>
+
+  <!-- HINZUFÜGEN -->
+  <section id="v-add" class="view">
+    <div class="addgrid">
+      <button class="big" id="btnScan">
+        <svg viewBox="0 0 24 24"><path d="M3 5h2v14H3zm3 0h1v14H6zm2 0h2v14H8zm3 0h1v14h-1zm3 0h2v14h-2zm3 0h1v14h-1zm2 0h2v14h-2z"/></svg>
+        <b>Barcode scannen</b><span>Kamera auf den Strichcode halten</span>
+      </button>
+      <button class="big" id="btnPhoto">
+        <svg viewBox="0 0 24 24"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9Zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z"/></svg>
+        <b>Foto vom Artikel</b><span>Claude erkennt das Produkt</span>
+      </button>
+      <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
+    </div>
+    <form id="searchForm" class="searchrow">
+      <input id="nameQ" type="search" placeholder="Oder Namen eintippen …" autocomplete="off">
+      <button class="primary">Suchen</button>
+    </form>
+    <div id="addStatus" class="status"></div>
+    <div id="results"></div>
+  </section>
+
+  <!-- EINKAUF -->
+  <section id="v-shop" class="view">
+    <form id="shopForm" class="searchrow">
+      <input id="shopQ" placeholder="Etwas auf die Liste setzen …" autocomplete="off">
+      <button class="primary">+</button>
+    </form>
+    <div id="shopList"></div>
+  </section>
+</main>
+
+<nav id="tabs">
+  <button data-v="stock" class="on"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zm1 5h14v11H5zm4 3v2h6v-2z"/></svg>Bestand</button>
+  <button data-v="add" class="add"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Hinzufügen</button>
+  <button data-v="shop"><svg viewBox="0 0 24 24"><path d="M7 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM2 3h3l2.7 11h10.6L21 7H7.2l-.5-2H2z"/></svg>Einkauf<i id="shopBadge"></i></button>
+</nav>
+
+<!-- Scanner -->
+<div id="scanner" class="overlay" hidden>
+  <video id="video" playsinline muted></video>
+  <div class="reticle"></div>
+  <p id="scanHint">Barcode in den Rahmen halten</p>
+  <button id="scanClose" class="ghost">Abbrechen</button>
+</div>
+
+<!-- Sheet (Formular / Einstellungen) -->
+<div id="sheetWrap" class="overlay dim" hidden>
+  <div id="sheet" role="dialog" aria-modal="true"></div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
