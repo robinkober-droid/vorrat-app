@@ -13,7 +13,7 @@ export const ING = {
   lachs: { label: 'Lachs', re: /lachs/ },
   thunfisch: { label: 'Thunfisch', re: /thunfisch|tonno/ },
   eier: { label: 'Eier', re: /(^|[^a-zäöü])eier|(^|[^a-zäöü])ei([^a-zäöü]|$)|freiland|bodenhaltung/ },
-  milch: { label: 'Milch', re: /milch(?!reis|schokolade|creme)|h-milch|vollmilch|haferdrink|hafer drink/ },
+  milch: { label: 'Milch', re: /milch(?!reis|schokolade|creme)|h-milch|vollmilch|haferdrink|hafer drink/, not: /kokos|kondens|buttermilch/ },
   sahne: { label: 'Sahne', re: /sahne|cremefine|cuisine|crème fraîche|creme fraiche|schmand/ },
   butter: { label: 'Butter', re: /butter(?!milch|keks)|margarine/ },
   kaese: { label: 'Käse', re: /(?<!frisch)käse|gouda|emmentaler|cheddar|edamer|bergkäse|gratin|pizzakäse/ },

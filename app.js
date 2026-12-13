@@ -1,4 +1,5 @@
 import { ING, RECIPES } from './recipes.js';
+import { fetchMeals, classify, matchesCategory } from './mealdb.js';
 // Vorrat – private Bestandsliste für Lebensmittel & Haushalt
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -201,7 +202,9 @@ const normalize = (p, src) => ({
   nutriments: p.nutriments ? pick(p.nutriments, ['energy-kcal_100g', 'fat_100g', 'saturated-fat_100g', 'carbohydrates_100g', 'sugars_100g', 'proteins_100g', 'salt_100g', 'fiber_100g']) : null,
   cat: src.cat,
   source: src.host,
+  categories: cats(p.categories_tags),
 });
+const cats = (tags) => (tags || []).filter((t) => t.startsWith('en:')).slice(-12);
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 
 const lookupBarcode = async (code) => {
@@ -385,7 +388,7 @@ const foodInStock = () => db.items.filter((i) => i.qty > 0 && i.cat === 'food');
 const haveMap = () => {
   const stock = foodInStock(); const m = {};
   for (const [k, ing] of Object.entries(ING)) {
-    const hit = stock.find((i) => { const t = (i.name + ' ' + (i.brand || '')).toLowerCase(); return ing.re.test(t) && !(ing.not && ing.not.test(t)); });
+    const hit = stock.find((i) => { const t = (i.name + ' ' + (i.brand || '')).toLowerCase(); return (ing.re.test(t) && !(ing.not && ing.not.test(t))) || matchesCategory(k, i.categories); });
     if (hit) m[k] = hit;
   }
   return m;
@@ -398,9 +401,10 @@ const evalRecipe = (r, have) => {
 };
 const ingName = (x) => x.opts.map((k) => ING[k].label).join(' oder ');
 
-const renderRecipes = () => {
+const renderRecipes = () => { renderOwn(); renderWeb(); };
+const renderOwn = () => {
   const have = haveMap();
-  const used = [...new Set(RECIPES.flatMap((r) => r.need.flat().concat(r.opt)))].filter((k) => have[k]);
+  const used = Object.keys(have);
   if (base !== 'all' && !have[base]) base = 'all';
   $('#baseSel').innerHTML = `<option value="all">Alles, was da ist</option>` +
     used.sort((a, b) => ING[a].label.localeCompare(ING[b].label, 'de'))
@@ -422,6 +426,88 @@ const renderRecipes = () => {
     </div></button>`).join('');
 };
 $('#baseSel').addEventListener('change', (e) => { base = e.target.value; anim = true; renderRecipes(); anim = false; });
+
+// ---------- Rezepte aus dem Netz (TheMealDB) ----------
+const web = { cache: {}, loading: false, prog: '', err: '' };
+const webKey = () => base;
+const missLabel = (x) => (x.key ? ING[x.key].label : x.name);
+const renderWeb = () => {
+  const box = $('#webList');
+  if (!foodInStock().length) { box.innerHTML = ''; return; }
+  const meals = web.cache[webKey()];
+  const head = `<h2>Mehr Ideen aus dem Netz <small>TheMealDB · englisch</small></h2>`;
+  if (!meals) {
+    box.innerHTML = head + (web.loading
+      ? `<p class="status"><span class="spin"></span>Suche passende Gerichte … ${esc(web.prog)}</p>`
+      : `${web.err ? `<p class="status err">${esc(web.err)}</p>` : ''}<div class="btns"><button class="pill" id="webLoad">Ideen aus dem Netz laden<span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button></div>`);
+    return;
+  }
+  const have = haveMap();
+  const list = meals.map((m) => ({ m, c: classify(m, have) })).filter((e) => e.c.have.length)
+    .sort((a, b) => a.c.missing.length - b.c.missing.length || b.c.have.length - a.c.have.length).slice(0, 15);
+  if (!list.length) { box.innerHTML = head + '<p class="note">Keine passenden Gerichte gefunden.</p>'; return; }
+  box.innerHTML = head + list.map((e, i) => `
+    <button class="recipe web shell${rise(i + 2)}" data-id="${esc(e.m.id)}"><div class="core">
+      <img src="${esc(e.m.img)}/small" alt="" loading="lazy" referrerpolicy="no-referrer">
+      <div class="wmeta">
+        <b>${esc(e.m.n)}</b>
+        <small>${esc([e.m.area, e.m.cat].filter((x) => x && x !== 'Unknown').join(' · '))}</small>
+        <div class="tags">${e.c.missing.length
+          ? e.c.missing.slice(0, 3).map((x) => `<span class="tag exp">fehlt: ${esc(missLabel(x))}</span>`).join('') + (e.c.missing.length > 3 ? `<span class="tag exp">+${e.c.missing.length - 3}</span>` : '')
+          : '<span class="tag ok">alles da</span>'}</div>
+      </div>
+    </div></button>`).join('');
+};
+const loadWeb = async () => {
+  const key = webKey(); const have = haveMap();
+  web.loading = true; web.err = ''; web.prog = ''; renderWeb();
+  try {
+    web.cache[key] = await fetchMeals(key === 'all' ? Object.keys(have) : [key], (d, t) => { web.prog = `${d}/${t}`; const st = $('#webList .status'); if (st) st.innerHTML = `<span class="spin"></span>Suche passende Gerichte … ${d}/${t}`; });
+  } catch (err) { web.err = (err.message || 'Laden fehlgeschlagen') + ' – Internet da?'; }
+  web.loading = false; anim = true; renderWeb(); anim = false;
+};
+$('#webList').addEventListener('click', (e) => {
+  if (e.target.closest('#webLoad')) { loadWeb(); return; }
+  const b = e.target.closest('.recipe'); if (!b) return;
+  const m = (web.cache[webKey()] || []).find((x) => x.id === b.dataset.id); if (!m) return;
+  const c = classify(m, haveMap());
+  const li = (cls, title, sub) => `<li class="${cls}"><span class="dot"></span><div><b>${esc(title)}</b><small>${esc(sub)}</small></div></li>`;
+  const steps = m.steps.split(/\r?\n+/).map((t) => t.replace(/^(step\s*)?\d+[.):]?\s*/i, '').trim()).filter((t) => t.length > 2);
+  const tr = 'https://translate.google.com/?sl=en&tl=de&op=translate&text=' + encodeURIComponent((m.n + '\n\n' + m.ings.map((x) => `${x.measure} ${x.name}`).join('\n') + '\n\n' + m.steps).slice(0, 4500));
+  openSheet(`
+    <img class="hero" src="${esc(m.img)}" alt="" referrerpolicy="no-referrer">
+    <h3>${esc(m.n)}</h3>
+    <p class="note">${esc([m.area, m.cat].filter((x) => x && x !== 'Unknown').join(' · '))} · ${c.missing.length ? `${c.missing.length} Zutat${c.missing.length > 1 ? 'en fehlen' : ' fehlt'}` : 'alles da'}</p>
+    <div class="btns links"><a class="pill ghost" href="${esc(tr)}" target="_blank" rel="noopener">Übersetzen</a>${m.yt ? `<a class="pill ghost" href="${esc(m.yt)}" target="_blank" rel="noopener">Video</a>` : ''}</div>
+    <label>Zutaten</label>
+    <ul class="ings">
+      ${c.have.map((x) => li('have', ING[x.key].label, `${x.measure ? x.measure + ' ' + x.name + ' · ' : ''}du hast: ${x.item.name}`)).join('')}
+      ${c.missing.map((x) => li('miss', missLabel(x), `${x.measure} ${x.name} · nicht im Vorrat`)).join('')}
+    </ul>
+    ${c.spice.length ? `<label>Gewürze &amp; Kleinkram (prüfen)</label><p class="note">${esc(c.spice.map((x) => `${x.name}${x.measure ? ' (' + x.measure + ')' : ''}`).join(', '))}</p>` : ''}
+    <label>So geht's <small>(englisch)</small></label>
+    <ol class="steps" lang="en">${steps.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
+    <div class="btns">
+      ${c.missing.length ? `<button class="pill" id="w-shop">Fehlendes auf die Einkaufsliste (${c.missing.length})<span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>` : ''}
+      <button class="pill ghost" id="w-close">Schließen</button>
+    </div>`);
+  $('#w-close').onclick = closeSheet;
+  if (c.missing.length) $('#w-shop').onclick = () => { c.missing.forEach((x) => addToShop(missLabel(x), null, true)); save(); closeSheet(); toast(`${c.missing.length} Zutat${c.missing.length > 1 ? 'en' : ''} auf der Liste`); };
+});
+
+// Bestehende Artikel: Produktkategorie einmalig nachladen (für bessere Zuordnung)
+const backfillCategories = async () => {
+  const todo = db.items.filter((i) => i.barcode && i.cat === 'food' && !i.categories);
+  let changed = false;
+  for (const it of todo) {
+    try {
+      const r = await fetch(`https://${it.source || 'world.openfoodfacts.org'}/api/v2/product/${encodeURIComponent(it.barcode)}.json?fields=categories_tags`);
+      const j = r.ok ? await r.json() : null;
+      it.categories = cats(j && j.product && j.product.categories_tags); changed = true;
+    } catch { break; } // offline – später nochmal
+  }
+  if (changed) save();
+};
 $('#recipeList').addEventListener('click', (e) => {
   const b = e.target.closest('.recipe'); if (!b) return;
   const ev = evalRecipe(RECIPES.find((r) => r.n === b.dataset.n), haveMap());
@@ -444,9 +530,10 @@ $('#recipeList').addEventListener('click', (e) => {
 });
 
 // ---------- Start ----------
+setTimeout(backfillCategories, 1500);
 $('#today').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 render();
-const VERSION = '3.0';
+const VERSION = '3.1';
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   // Neue Version übernimmt → einmal neu laden, damit sie sofort sichtbar ist

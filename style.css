@@ -230,3 +230,16 @@ label.lead{margin:4px 6px 8px}
 .steps{margin:0;padding-left:22px;display:grid;gap:8px}
 .steps li::marker{font-family:var(--serif);color:var(--mute)}
 .ings em{font-style:normal;font-size:11px;font-weight:600;color:var(--mute);background:var(--shell);border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:2px}
+
+/* Netz-Rezepte */
+.recipe.web .core{display:flex;gap:14px;align-items:center;padding:10px}
+.recipe.web img{width:76px;height:76px;border-radius:18px;object-fit:cover;flex:none;background:var(--sage-soft)}
+.wmeta{flex:1;display:flex;flex-direction:column;gap:2px}
+.wmeta b{font:500 18px/1.2 var(--serif)}
+.wmeta .tags{margin:4px 0 0}
+.hero{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:22px;margin-bottom:14px;background:var(--sage-soft)}
+a.pill{text-decoration:none;justify-content:center}
+h2 small,label small{font-weight:500}
+.btns.links .pill{flex:1;order:0}
+h2{flex-wrap:wrap}
+a.pill{text-align:center}
