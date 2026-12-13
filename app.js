@@ -1,3 +1,4 @@
+import { ING, RECIPES } from './recipes.js';
 // Vorrat – private Bestandsliste für Lebensmittel & Haushalt
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,6 +16,7 @@ const load = () => {
   catch { return { items: [], shop: [], settings: {} }; }
 };
 let db = load();
+if (db.settings.apiKey) { delete db.settings.apiKey; localStorage.setItem(KEY, JSON.stringify(db)); } // alter Claude-Key wird nicht mehr gebraucht
 const save = () => { localStorage.setItem(KEY, JSON.stringify(db)); render(); };
 
 // ---------- UI-Helfer ----------
@@ -35,11 +37,11 @@ const show = (v) => {
   view = v;
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'v-' + v));
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#title').textContent = { stock: 'Vorrat', add: 'Hinzufügen', shop: 'Einkaufsliste' }[v];
+  $('#title').textContent = { stock: 'Vorrat', add: 'Hinzufügen', recipes: 'Rezepte', shop: 'Einkaufsliste' }[v];
   window.scrollTo(0, 0);
   anim = true; render();
 };
-document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.v)));
+document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => (b.dataset.v === 'add' ? startScan() : show(b.dataset.v))));
 
 // ---------- Datumslogik ----------
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
@@ -60,7 +62,7 @@ const isLow = (it) => it.min > 0 && it.qty <= it.min;
 // ---------- Render ----------
 let cat = 'all';
 const render = () => {
-  renderStats(); renderStock(); renderShop(); anim = false;
+  renderStats(); renderStock(); renderShop(); renderRecipes(); anim = false;
   if (bumpId) { document.querySelector(`.item[data-id="${CSS.escape(bumpId)}"] output`)?.classList.add('bump'); bumpId = null; }
 };
 
@@ -324,7 +326,8 @@ const getDetector = async () => {
 };
 const stopScan = () => { scanning = false; stream?.getTracks().forEach((t) => t.stop()); stream = null; $('#scanner').hidden = true; };
 $('#scanClose').onclick = stopScan;
-$('#btnScan').onclick = async () => {
+$('#scanType').onclick = () => { stopScan(); show('add'); setTimeout(() => $('#nameQ').focus(), 50); };
+const startScan = async () => {
   $('#scanner').hidden = false; $('#scanHint').textContent = 'Kamera startet …';
   try {
     const detector = await getDetector();
@@ -341,100 +344,17 @@ $('#btnScan').onclick = async () => {
     };
     tick();
   } catch (err) {
-    stopScan();
+    stopScan(); show('add');
     toast(err.name === 'NotAllowedError' ? 'Kamera-Zugriff wurde verweigert' : 'Kamera nicht verfügbar');
   }
 };
 
-// ---------- Foto → Claude ----------
-const downscale = (file, max = 1024) => new Promise((res, rej) => {
-  const img = new Image(); img.onload = () => {
-    const s = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    URL.revokeObjectURL(img.src); res({ canvas: c, b64: c.toDataURL('image/jpeg', 0.85).split(',')[1] });
-  }; img.onerror = rej; img.src = URL.createObjectURL(file);
-});
-
-const PRODUCT_SCHEMA = {
-  type: 'object', additionalProperties: false,
-  required: ['erkannt', 'name', 'marke', 'kategorie', 'packungsgroesse', 'barcode', 'suchbegriffe'],
-  properties: {
-    erkannt: { type: 'boolean', description: 'false, wenn kein Produkt erkennbar ist' },
-    name: { type: 'string', description: 'Produktname auf Deutsch, so wie im Laden' },
-    marke: { type: 'string' },
-    kategorie: { type: 'string', enum: ['food', 'home'], description: 'food = Lebensmittel/Getränke, home = Haushalt, Drogerie, Putzmittel' },
-    packungsgroesse: { type: 'string', description: 'z. B. 500 g, 1 l, leer wenn unbekannt' },
-    barcode: { type: 'string', description: 'EAN-Ziffern, falls auf dem Bild lesbar, sonst leer' },
-    suchbegriffe: { type: 'string', description: 'Kurze Suchanfrage für eine Produktdatenbank, z. B. "Marke Produkt"' },
-  },
-};
-
-const askClaude = async (b64) => {
-  const key = db.settings.apiKey;
-  const { default: Anthropic } = await import('https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.20.0/+esm');
-  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
-  const msg = await client.beta.messages.create({
-    model: 'claude-opus-5-5',
-    max_tokens: 2000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: PRODUCT_SCHEMA } },
-    messages: [{
-      role: 'user', content: [
-        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } },
-        { type: 'text', text: 'Welches Produkt aus einem deutschen Haushalt ist auf dem Foto? Es geht um eine Vorratsliste. Antworte nur mit den Feldern des Schemas.' },
-      ],
-    }],
-  });
-  if (msg.stop_reason === 'refusal') throw new Error('Claude konnte das Bild nicht auswerten.');
-  const text = msg.content.find((c) => c.type === 'text')?.text;
-  if (!text) throw new Error('Keine Antwort von Claude.');
-  return JSON.parse(text);
-};
-
-$('#btnPhoto').onclick = () => $('#photoInput').click();
-$('#photoInput').onchange = async (e) => {
-  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  show('add'); $('#results').innerHTML = '';
-  status('<span class="spin"></span>Foto wird gelesen …');
-  try {
-    const { canvas, b64 } = await downscale(file);
-    // 1) Barcode im Foto? Dann direkt nachschlagen – kostet nichts.
-    try {
-      const codes = await (await getDetector()).detect(canvas);
-      if (codes.length) { await handleBarcode(codes[0].rawValue); return; }
-    } catch { /* weiter mit Claude */ }
-    if (!db.settings.apiKey) {
-      status('Kein Barcode im Foto gefunden. Für die Produkterkennung per Foto trage in den Einstellungen (⚙ oben rechts) deinen Claude-API-Key ein.', true);
-      return;
-    }
-    status('<span class="spin"></span>Claude schaut sich das Foto an …');
-    const r = await askClaude(b64);
-    if (!r.erkannt) { status('Claude konnte kein Produkt erkennen. Versuch es näher dran oder tippe den Namen ein.', true); return; }
-    if (r.barcode && /^\d{8,14}$/.test(r.barcode)) { const p = await lookupBarcode(r.barcode); if (p) { status(''); addProduct(p); return; } }
-    status(`<span class="spin"></span>Erkannt: <b>${esc(r.marke)} ${esc(r.name)}</b> – suche passende Einträge …`);
-    let list = [];
-    try { list = await searchByName(r.suchbegriffe || `${r.marke} ${r.name}`); } catch { /* egal */ }
-    const own = { name: r.name, brand: r.marke, size: r.packungsgroesse, cat: r.kategorie };
-    status(`Erkannt: <b>${esc([r.marke, r.name].filter(Boolean).join(' '))}</b>. Wähle den passenden Eintrag oder übernimm Claudes Vorschlag.`);
-    $('#results').innerHTML = '';
-    showResults(list, r.name);
-    $('#results').insertAdjacentHTML('afterbegin', `<button class="result shell" id="ownPick"><div class="core"><div class="thumb">✓</div><div class="meta"><b>${esc(r.name)}</b><small>Claudes Vorschlag · ${esc([r.marke, r.packungsgroesse].filter(Boolean).join(' · '))}</small></div></div></button>`);
-    $('#ownPick').onclick = (ev) => { ev.stopPropagation(); addProduct(own); };
-  } catch (err) {
-    status('Fehler: ' + esc(err.message || err), true);
-  }
-};
+$('#btnScan').onclick = () => startScan();
 
 // ---------- Einstellungen ----------
 $('#btnSettings').onclick = () => {
   openSheet(`
     <h3>Einstellungen</h3>
-    <label for="s-key">Claude-API-Key (für Foto-Erkennung)</label>
-    <input id="s-key" type="password" autocomplete="off" value="${esc(db.settings.apiKey || '')}" placeholder="sk-ant-…">
-    <p class="note">Der Key bleibt nur auf diesem Handy. Jede Foto-Erkennung kostet ein paar Cent auf deinem Anthropic-Konto. Barcode und Namenssuche sind kostenlos.</p>
-    <div class="btns"><button class="pill" id="s-save">Speichern<span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button></div>
     <label>Daten</label>
     <p class="note">${db.items.length} Artikel, ${db.shop.length} Listeneinträge. Alles liegt nur in diesem Browser – exportiere ab und zu eine Sicherung.</p>
     <div class="btns">
@@ -445,7 +365,6 @@ $('#btnSettings').onclick = () => {
     <div class="btns"><button class="pill ghost" id="s-close">Schließen</button></div>
     <p class="note">Version ${VERSION}</p>`);
   $('#s-close').onclick = closeSheet;
-  $('#s-save').onclick = () => { db.settings.apiKey = $('#s-key').value.trim(); save(); toast('Gespeichert'); closeSheet(); };
   $('#s-exp').onclick = async () => {
     const data = JSON.stringify({ items: db.items, shop: db.shop });
     try { await navigator.clipboard.writeText(data); toast('Sicherung in der Zwischenablage'); }
@@ -459,10 +378,75 @@ $('#btnSettings').onclick = () => {
   };
 };
 
+// ---------- Rezepte ----------
+const BASICS = 'Salz, Pfeffer, Öl, Zucker und Wasser';
+let base = 'all';
+const foodInStock = () => db.items.filter((i) => i.qty > 0 && i.cat === 'food');
+const haveMap = () => {
+  const stock = foodInStock(); const m = {};
+  for (const [k, ing] of Object.entries(ING)) {
+    const hit = stock.find((i) => { const t = (i.name + ' ' + (i.brand || '')).toLowerCase(); return ing.re.test(t) && !(ing.not && ing.not.test(t)); });
+    if (hit) m[k] = hit;
+  }
+  return m;
+};
+const evalRecipe = (r, have) => {
+  const req = r.need.map((alt) => { const opts = [].concat(alt); const ok = opts.find((k) => have[k]); return { opts, key: ok || opts[0], item: ok ? have[ok] : null }; });
+  const opt = r.opt.map((k) => ({ opts: [k], key: k, item: have[k] || null }));
+  const missing = req.filter((x) => !x.item);
+  return { r, req, opt, missing, hits: req.length - missing.length + opt.filter((x) => x.item).length };
+};
+const ingName = (x) => x.opts.map((k) => ING[k].label).join(' oder ');
+
+const renderRecipes = () => {
+  const have = haveMap();
+  const used = [...new Set(RECIPES.flatMap((r) => r.need.flat().concat(r.opt)))].filter((k) => have[k]);
+  if (base !== 'all' && !have[base]) base = 'all';
+  $('#baseSel').innerHTML = `<option value="all">Alles, was da ist</option>` +
+    used.sort((a, b) => ING[a].label.localeCompare(ING[b].label, 'de'))
+      .map((k) => `<option value="${k}" ${k === base ? 'selected' : ''}>${esc(ING[k].label)} · ${esc(have[k].name)}</option>`).join('');
+  let list = RECIPES.map((r) => evalRecipe(r, have));
+  if (base !== 'all') list = list.filter((e) => e.r.need.flat().includes(base) || e.r.opt.includes(base));
+  list = list.filter((e) => e.missing.length <= 3 && e.hits > 0).sort((a, b) => a.missing.length - b.missing.length || b.hits - a.hits);
+  const ready = list.filter((e) => !e.missing.length).length;
+  $('#recipeInfo').textContent = foodInStock().length
+    ? `${ready} sofort kochbar, ${list.length - ready} mit wenigen fehlenden Zutaten. ${BASICS} setze ich als vorhanden voraus.`
+    : '';
+  if (!foodInStock().length) { $('#recipeList').innerHTML = `<div class="empty${rise(0)}"><b>Noch keine Lebensmittel.</b>Scanne erst ein paar Sachen, dann schlage ich Rezepte vor.</div>`; return; }
+  if (!list.length) { $('#recipeList').innerHTML = `<div class="empty${rise(0)}"><b>Nichts Passendes.</b>Dafür fehlt zu viel. Probier eine andere Vorauswahl.</div>`; return; }
+  $('#recipeList').innerHTML = list.map((e, i) => `
+    <button class="recipe shell${rise(i + 2)}" data-n="${esc(e.r.n)}"><div class="core">
+      <div class="rhead"><b>${esc(e.r.n)}</b><span class="time">${e.r.t} Min.</span></div>
+      <div class="tags">${e.missing.length ? e.missing.map((x) => `<span class="tag exp">fehlt: ${esc(ingName(x))}</span>`).join('') : '<span class="tag ok">alles da</span>'}</div>
+      <small>${esc(e.req.filter((x) => x.item).map((x) => ING[x.key].label).join(' · '))}</small>
+    </div></button>`).join('');
+};
+$('#baseSel').addEventListener('change', (e) => { base = e.target.value; anim = true; renderRecipes(); anim = false; });
+$('#recipeList').addEventListener('click', (e) => {
+  const b = e.target.closest('.recipe'); if (!b) return;
+  const ev = evalRecipe(RECIPES.find((r) => r.n === b.dataset.n), haveMap());
+  const row = (x, opt) => `<li class="${x.item ? 'have' : 'miss'}"><span class="dot"></span><div><b>${esc(ingName(x))}${opt ? ' <em>optional</em>' : ''}</b>
+    <small>${x.item ? esc(x.item.name) + ' · ' + esc(x.item.qty) + ' da' : 'nicht im Vorrat'}</small></div></li>`;
+  openSheet(`
+    <h3>${esc(ev.r.n)}</h3>
+    <p class="note">${ev.r.t} Min. · ${ev.missing.length ? `${ev.missing.length} Zutat${ev.missing.length > 1 ? 'en fehlen' : ' fehlt'}` : 'alles da'}</p>
+    <label>Zutaten</label>
+    <ul class="ings">${ev.req.map((x) => row(x, false)).join('')}${ev.opt.map((x) => row(x, true)).join('')}</ul>
+    <p class="note">Dazu: ${BASICS}.</p>
+    <label>So geht's</label>
+    <ol class="steps">${ev.r.s.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
+    <div class="btns">
+      ${ev.missing.length ? `<button class="pill" id="r-shop">Fehlendes auf die Einkaufsliste (${ev.missing.length})<span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>` : ''}
+      <button class="pill ghost" id="r-close">Schließen</button>
+    </div>`);
+  $('#r-close').onclick = closeSheet;
+  if (ev.missing.length) $('#r-shop').onclick = () => { ev.missing.forEach((x) => addToShop(ingName(x), null, true)); save(); closeSheet(); toast(`${ev.missing.length} Zutat${ev.missing.length > 1 ? 'en' : ''} auf der Liste`); };
+});
+
 // ---------- Start ----------
 $('#today').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 render();
-const VERSION = '2.1';
+const VERSION = '3.0';
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   // Neue Version übernimmt → einmal neu laden, damit sie sofort sichtbar ist
