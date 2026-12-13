@@ -442,9 +442,10 @@ const renderWeb = () => {
       : `${web.err ? `<p class="status err">${esc(web.err)}</p>` : ''}<div class="btns"><button class="pill" id="webLoad">Ideen aus dem Netz laden<span class="ico"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button></div>`);
     return;
   }
-  const have = haveMap();
+  const have = haveMap(); const seen = {};
   const list = meals.map((m) => ({ m, c: classify(m, have) })).filter((e) => e.c.have.length)
-    .sort((a, b) => a.c.missing.length - b.c.missing.length || b.c.have.length - a.c.have.length).slice(0, 15);
+    .sort((a, b) => a.c.missing.length - b.c.missing.length || b.c.have.length - a.c.have.length)
+    .filter((e) => { const k = e.c.have[0].key; seen[k] = (seen[k] || 0) + 1; return seen[k] <= 5; }).slice(0, 20); // max. 5 je Hauptzutat
   if (!list.length) { box.innerHTML = head + '<p class="note">Keine passenden Gerichte gefunden.</p>'; return; }
   box.innerHTML = head + list.map((e, i) => `
     <button class="recipe web shell${rise(i + 2)}" data-id="${esc(e.m.id)}"><div class="core">
@@ -533,7 +534,7 @@ $('#recipeList').addEventListener('click', (e) => {
 setTimeout(backfillCategories, 1500);
 $('#today').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 render();
-const VERSION = '3.1';
+const VERSION = '3.2';
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   // Neue Version übernimmt → einmal neu laden, damit sie sofort sichtbar ist

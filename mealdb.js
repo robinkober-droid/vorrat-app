@@ -89,14 +89,27 @@ const lookup = async (id) => {
 
 // Lädt passende Gerichte für die Produktarten. Gibt eine Liste schlanker Rezepte zurück.
 export const fetchMeals = async (keys, onProgress = () => {}) => {
-  const search = (keys.length === 1 ? keys : MAIN.filter((k) => keys.includes(k)).slice(0, 4))
-    .flatMap((k) => EN[k] ? EN[k][1].slice(0, 2) : []);
-  const ids = new Map();
-  for (const term of search) {
-    const j = await getJSON(`${API}filter.php?i=${encodeURIComponent(term.replace(/ /g, '_'))}`);
-    (j.meals || []).forEach((m) => ids.has(m.idMeal) || ids.set(m.idMeal, (ids.get(m.idMeal) || 0) + 1));
+  const use = keys.length === 1 ? keys : MAIN.filter((k) => keys.includes(k)).slice(0, 6);
+  // Treffer je Produktart sammeln, damit nicht eine Zutat (z. B. Hähnchen) alles verdrängt
+  const perKey = [];
+  const hits = new Map(); // id -> wie viele deiner Produktarten darin vorkommen
+  for (const k of use) {
+    const ids = new Set();
+    for (const term of (EN[k] ? EN[k][1].slice(0, 2) : [])) {
+      const j = await getJSON(`${API}filter.php?i=${encodeURIComponent(term.replace(/ /g, '_'))}`);
+      (j.meals || []).forEach((m) => ids.add(m.idMeal));
+    }
+    ids.forEach((id) => hits.set(id, (hits.get(id) || 0) + 1));
+    perKey.push([...ids]);
   }
-  const list = [...ids.keys()].slice(0, 36);
+  // Gerichte mit mehreren deiner Zutaten zuerst, danach reihum je Produktart
+  const multi = [...hits].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  const pick = new Set(multi.slice(0, 12));
+  const cap = keys.length === 1 ? 36 : 40;
+  for (let i = 0; pick.size < cap && perKey.some((l) => i < l.length); i++) {
+    for (const l of perKey) if (l[i] && pick.size < cap) pick.add(l[i]);
+  }
+  const list = [...pick];
   const out = []; let done = 0;
   const worker = async () => {
     while (list.length) {
